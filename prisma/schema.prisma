@@ -1,0 +1,218 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model coordinates {
+  id                 String      @unique(map: "id_UNIQUE") @db.Char(36)
+  address            String      @db.VarChar(255)
+  postal             String      @db.VarChar(255)
+  city               String      @db.VarChar(255)
+  latitude           Decimal?    @db.Decimal(10, 8)
+  longitude          Decimal?    @db.Decimal(11, 8)
+  osm                Boolean     @default(false)
+  modified           DateTime?   @updatedAt @db.DateTime(0)
+  created            DateTime?   @db.DateTime(0)
+  outgoing_distances distances[] @relation("DistanceSource")
+  incoming_distances distances[] @relation("DistanceDestination")
+  employees          employees[]
+
+  // 🔹 NY: relation till missions
+  missions           missions[]
+
+  @@id([address, city, postal])
+  @@map("coordinates")
+}
+
+
+model distances {
+  id                        String      @unique(map: "distance_id_UNIQUE") @db.Char(36)
+  source_coordinate_id      String      @db.Char(36)
+  destination_coordinate_id String      @db.Char(36)
+  distance                  Float       @db.Float
+  duration                  Float       @db.Float
+  created                   DateTime    @db.DateTime(0)
+  source                    coordinates @relation("DistanceSource", fields: [source_coordinate_id], references: [id], onDelete: Cascade, map: "fk_distances_coordinates1")
+  destination               coordinates @relation("DistanceDestination", fields: [destination_coordinate_id], references: [id], onDelete: Cascade, map: "fk_distances_coordinates2")
+
+  @@id([source_coordinate_id, destination_coordinate_id])
+  @@index([destination_coordinate_id], map: "destination_coordinate")
+  @@index([source_coordinate_id], map: "source_coordinate")
+  @@index([source_coordinate_id, destination_coordinate_id], map: "source_destination")
+  @@map("distances")
+}
+
+model employees {
+  id               Int              @id
+  employee_number  String           @db.VarChar(255)
+  full_name        String           @db.VarChar(255)
+  first_name       String           @db.VarChar(255)
+  last_name        String           @db.VarChar(255)
+  address          String           @db.VarChar(255)
+  original_address String           @db.VarChar(255)
+  postal           String           @db.VarChar(45)
+  city             String           @db.VarChar(45)
+  coordinate_id    String?          @db.Char(36)
+  modified         DateTime         @updatedAt @db.DateTime(0)
+  created          DateTime         @db.DateTime(0)
+  coordinate       coordinates?     @relation(fields: [coordinate_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_employees_coordinates")
+  missions         missions[]
+  reports          travel_reports[]
+
+  @@index([coordinate_id], map: "fk_employees_coordinates_idx")
+  @@map("employees")
+}
+
+model services {
+  id       Int        @id
+  name     String?    @db.VarChar(255)
+  type     String?    @db.VarChar(255)
+  deleted  Boolean    @default(false)
+  missions missions[]
+
+  @@index([deleted], map: "SERVICES_DELETED")
+  @@index([type], map: "SERVICES_TYPE")
+  @@map("services")
+}
+
+model travel_reports {
+  id                         String                      @id @db.VarChar(255)
+  date                       String                      @db.Text
+  employee_id                Int
+  route                      Bytes?                      @db.Blob
+  distance                   Float?                      @db.Float
+  longest_distance           Float?                      @db.Float
+  compensation               Float?                      @db.Float
+  duration                   Float?                      @db.Float
+  incomplete                 Boolean                     @default(false)
+  origin                     travel_reports_origin       @default(Home)
+  modified                   DateTime                    @updatedAt @db.DateTime(0)
+  created                    DateTime                    @db.DateTime(0)
+  start_origin               travel_reports_start_origin @default(Home)
+  end_origin                 travel_reports_end_origin   @default(Home)
+  start_distance             Float                       @default(0) @db.Float
+  between_distance           Float                       @default(0) @db.Float
+  end_distance               Float                       @default(0) @db.Float
+  from_home_with_company_car Boolean                     @default(false)
+  missions                   missions[]
+  employee                   employees                   @relation(fields: [employee_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_travel_reports_employees1")
+
+  @@index([employee_id], map: "fk_travel_reports_employees1_idx")
+  @@map("travel_reports")
+}
+
+model missions {
+  id               String          @id @db.VarChar(255)
+  mission_id       Int
+  employee_id      Int
+  coordinate_id    String?         @db.Char(36)
+  service_id       Int?
+  travel_report_id String?         @db.VarChar(255)
+  date             DateTime        @db.Date
+  start            DateTime        @db.Time(0)
+  end              DateTime        @db.Time(0)
+  address          String?         @db.VarChar(255)
+  original_address String?         @db.VarChar(255)
+  postal           String?         @db.VarChar(6)
+  city             String?         @db.VarChar(255)
+  modified         DateTime        @updatedAt @db.DateTime(0)
+  created          DateTime        @db.DateTime(0)
+  customer_number  String?         @db.VarChar(255)
+
+  employee         employees       @relation(fields: [employee_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_missions_employees")
+  service          services?       @relation(fields: [service_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_missions_services")
+  report           travel_reports? @relation(fields: [travel_report_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_missions_travel_reports")
+
+  // 🔹 NEW: relation to coordinates via coordinate_id → coordinates.id
+  coordinate       coordinates?    @relation(fields: [coordinate_id], references: [id])
+
+  @@index([employee_id], map: "fk_missions_employees_idx")
+  @@index([service_id], map: "fk_missions_services1_idx")
+  @@index([travel_report_id], map: "fk_missions_travel_reports1_idx")
+  @@index([coordinate_id], map: "in_coordinate")
+  @@map("missions")
+}
+
+model users {
+  id       Int     @id @default(autoincrement()) @db.UnsignedInt
+  username String  @unique(map: "username") @db.VarChar(64)
+  password String  @db.VarChar(255)
+  name     String? @db.VarChar(128)
+  role     String? @db.VarChar(64)
+
+  @@map("users")
+}
+
+model settings {
+  key   String  @id @db.VarChar(255)
+  value String? @db.VarChar(255)
+
+  @@map("settings")
+}
+
+model jobs {
+  id          String      @id @db.Char(36)
+  from        DateTime    @db.Date
+  to          DateTime    @db.Date
+  status      jobs_status @default(Waiting)
+  progress    Float?      @db.Float
+  description String?     @db.VarChar(255)
+  modified    DateTime    @updatedAt @db.DateTime(0)
+  created     DateTime    @db.DateTime(0)
+
+  @@map("jobs")
+}
+
+model request_caches {
+  md5     String   @id @db.Char(32)
+  result  String?  @db.Text
+  created DateTime @db.DateTime(0)
+
+  @@map("request_caches")
+}
+
+model phinxlog {
+  version        BigInt    @id
+  migration_name String?   @db.VarChar(100)
+  start_time     DateTime? @db.Timestamp(0)
+  end_time       DateTime? @db.Timestamp(0)
+  breakpoint     Boolean   @default(false)
+}
+
+enum jobs_status {
+  Waiting
+  In_Progress @map("In Progress")
+  Failed
+  Finished
+}
+
+enum travel_reports_origin {
+  Home
+  Ystad
+  Lund
+  Kristianstad
+  Helsingborg
+  Uppsala
+}
+
+enum travel_reports_start_origin {
+  Home
+  Ystad
+  Lund
+  Kristianstad
+  Helsingborg
+  Uppsala
+}
+
+enum travel_reports_end_origin {
+  Home
+  Ystad
+  Lund
+  Kristianstad
+  Helsingborg
+  Uppsala
+}
